@@ -9,8 +9,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     the combined workflow must call this directly, never the GUI.
   - `slicer_gui.m` — thin uifigure GUI on top (Trace Up/Down/Both, Clear, Export Ports).
   - `README.md` — usage, requirements, and the JSON export contract for tool 2.
-- Each future component (ARXML reader, requirement checker, combined workflow) gets its own
-  top-level folder, same headless-core + thin-UI split.
+- `arxml_reader_py/` — component 3 (implemented): Python parser + browser for AUTOSAR
+  Classic 4.x ARXML. Core (`arxml_reader.py`) is stdlib-only (auto-uses lxml if installed),
+  with a CLI mode for CI (`python arxml_reader.py <src> --export dir`). GUI
+  (`arxml_gui.py`) is tkinter; the Graph tab needs networkx + matplotlib (optional).
+  Verified end-to-end against a synthetic Classic 4.x sample.
+- `examples/` — sample ARXML file(s) for manually exercising `arxml_reader_py` (e.g.
+  `demo_evcc_system.arxml`: 3 nested compositions, assembly + delegation connectors).
+- Each future component (requirement checker, combined workflow) gets its own top-level
+  folder, same headless-core + thin-UI split.
 
 ## Running
 
@@ -21,6 +28,15 @@ addpath('model_slicer'); slicer_gui        % GUI
 
 Requires MATLAB R2021a+, Simulink, Simulink Check (`slslicer`). No tests yet; code cannot be
 run outside MATLAB, so verify changes by running in a MATLAB session with a model open.
+
+```bash
+cd arxml_reader_py && python arxml_gui.py                       # GUI
+python arxml_reader.py <file-or-folder> --export out_dir        # CLI / CI
+```
+
+Python core needs only the stdlib (3.9+); `pip install -r arxml_reader_py/requirements.txt`
+for faster parsing (lxml) and the Graph tab (networkx + matplotlib). No test suite yet —
+verify changes against `examples/demo_evcc_system.arxml`.
 
 ## Goal
 

@@ -1,0 +1,6 @@
+# Core (arxml_reader.py) chạy thuần stdlib - không bắt buộc gì cả.
+# Các package dưới đây là optional:
+
+lxml         # parse nhanh hơn nhiều với file lớn (tự dùng nếu có)
+networkx     # tab Graph trong GUI
+matplotlib   # tab Graph trong GUI
