@@ -19,8 +19,11 @@ slicer_gui
 
 1. Mở model Simulink, click chọn block cần trace.
 2. Bấm **Trace Up** / **Trace Down** / **Trace Both** — tool tự lấy block đang
-   chọn (`gcb`) và highlight toàn bộ logic liên quan ngay trên model
-   (model chuyển sang slicer mode: phần không liên quan bị mờ đi).
+   chọn trong Simulink editor và highlight toàn bộ logic liên quan ngay trên
+   model (model chuyển sang slicer mode: phần không liên quan bị mờ đi).
+   Không có block nào được chọn thì tool dùng đường dẫn gõ trong ô text
+   (ví dụ `mymodel/Controller/Sum1`); nút **Use model selection** đồng bộ ô
+   text với selection hiện tại.
 3. **Clear** — xóa highlight, trả model về trạng thái bình thường.
 4. **Export Ports (JSON + CSV)** — xuất thông tin port/block của slice hiện tại.
 
