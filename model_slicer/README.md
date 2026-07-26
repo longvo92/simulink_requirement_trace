@@ -1,5 +1,10 @@
 # Model Slicer Tool
 
+> **Đã được thay thế bởi [`logic_trace/`](../logic_trace/README.md)** cho workflow
+> requirement-trace: bản đó không cần Simulink Check, và có luật collapse
+> (dừng tại outport cùng cấp đã mang tín hiệu). Giữ tool này cho trường hợp cần
+> trace up/down quanh một block bất kỳ ở giữa model.
+
 Tool trace dependency của block trong Simulink model (upstream / downstream / bothstream),
 highlight trực tiếp trên model, và export thông tin port của slice cho tool
 requirement-tracing phía sau (đọc ARXML).
