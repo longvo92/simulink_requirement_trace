@@ -70,14 +70,26 @@ trace_gui
    mức system — đây là các port sẽ đối chiếu với ARXML.
 3. Chọn một outport trong danh sách → **Trace**.
    - Cam = logic riêng của outport này (`localBlocks`).
-   - Xanh nhạt = outport cùng cấp mà nó được dẫn xuất từ (`derivedFrom`).
-     Muốn mở rộng nhánh đó thì chọn chính outport xanh nhạt rồi Trace tiếp.
+   - Cyan = outport cùng cấp mà nó được dẫn xuất từ (`derivedFrom`).
+     Muốn mở rộng nhánh đó thì chọn chính outport cyan rồi Trace tiếp.
+   - Phần còn lại của model bị làm mờ (`fade`) nếu tick **Fade unrelated
+     blocks** — bỏ tick nếu model lớn và thấy chậm.
 4. **Trace All** — trace toàn bộ outport ở mức scope trong một lượt
    (không highlight, chỉ log + giữ kết quả để export).
 5. **Clear highlight** — trả model về màu bình thường.
 6. **Export (JSON + CSV)** — ghi kết quả lần trace gần nhất.
 
 Bỏ tick **Collapse at sibling outports** để quay về trace đầy đủ tới tận input.
+
+### Model AUTOSAR dùng In/Out Bus Element
+
+Tên block của In/Out Bus Element là auto (`InBusElement1`, `OutBusElement2`…),
+không nói lên tín hiệu nào. GUI hiện `PortName.Element` — đúng cặp
+port/data-element mà AUTOSAR map sang ARXML, ví dụ `PpTorque.TorqueCmd`.
+Port pass nguyên bus (`Element` rỗng) thì chỉ hiện `PortName`. Áp dụng cho
+danh sách outport và cho dòng `inputs` / `derived from` trong log.
+
+Export JSON/CSV vẫn giữ `name` = tên block như cũ — format chưa đổi.
 
 ## Cách dùng (headless — không GUI)
 
@@ -98,6 +110,7 @@ delete(eng);
 ```
 
 Tắt collapse: `eng.CollapseAtOutport = false;` trước khi trace.
+Tắt làm mờ block ngoài slice: `eng.FadeOthers = false;` trước khi `eng.hilite()`.
 
 ## Format export (contract cho tool ARXML)
 
@@ -172,6 +185,11 @@ block có sinh giá trị hay không.
 - **Bus / Mux** — Bus Creator, Bus Selector, Mux, Demux được coi là block
   thường: mọi input ảnh hưởng mọi output. Nếu `D` chỉ dùng một field của bus `C`
   thì vẫn báo `D` phụ thuộc `C`. Đúng hướng nhưng thô.
+- **In/Out Bus Element** — nhiều block cùng một `Port`, mỗi block một element.
+  Đi ngược qua output port của subsystem gom **tất cả** element của port đó
+  (over-approximate, không sót). Chiều xuôi thì ngược lại: luật collapse dừng
+  tại port kiểu này, vì một element không phải cùng giá trị với cả bus —
+  collapse ở đó sẽ sai. Hệ quả: `derivedFrom` có thể thiếu, `inports` không.
 - **Variant Subsystem** — walk tĩnh chỉ đi theo đường dây đang nối, không
   enumerate hết các variant choice.
 - **Goto scope** — tag `local` được ưu tiên match cùng cấp; `scoped`/`global`

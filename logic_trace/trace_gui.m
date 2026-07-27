@@ -9,8 +9,9 @@ function fig = trace_gui()
 %        (e.g. mymodel/EVCC_SWC).
 %     2. Pick an outport from the list.
 %     3. "Trace" walks back to the inputs and colours the model: orange =
-%        this outport's own logic, light blue = a sibling outport it is
-%        derived from (only with "Collapse at sibling outports" ticked).
+%        this outport's own logic, cyan = a sibling outport it is derived
+%        from (only with "Collapse at sibling outports" ticked). With
+%        "Fade unrelated blocks" ticked everything else is greyed out.
 %     4. "Trace All" does the same for every outport at the scope level -
 %        that is the whole interface in one pass.
 %     5. "Export" writes JSON + CSV for the ARXML requirement check.
@@ -23,8 +24,8 @@ lastResults = struct([]);
 fig = uifigure('Name', 'Logic Trace (outport -> inputs)', ...
     'Position', [100 100 620 560]);
 
-gl = uigridlayout(fig, [7 4]);
-gl.RowHeight = {26, 26, 22, '1x', 30, 30, '1.1x'};
+gl = uigridlayout(fig, [8 4]);
+gl.RowHeight = {26, 26, 22, '1x', 30, 24, 30, '1.1x'};
 gl.ColumnWidth = {'1x', '1x', '1x', '1x'};
 gl.Padding = [10 10 10 10];
 gl.RowSpacing = 8;
@@ -89,27 +90,35 @@ btnTraceAll = uibutton(gl, 'Text', 'Trace All', ...
 btnTraceAll.Layout.Row = 5;
 btnTraceAll.Layout.Column = 4;
 
+chkFade = uicheckbox(gl, 'Text', 'Fade unrelated blocks', ...
+    'Value', true, ...
+    'Tooltip', ['Grey out everything outside the slice so the traced ' ...
+                'logic stands out. Slower on a large model.'], ...
+    'ValueChangedFcn', @onFadeChanged);
+chkFade.Layout.Row = 6;
+chkFade.Layout.Column = [1 4];
+
 btnClear = uibutton(gl, 'Text', 'Clear highlight', ...
     'ButtonPushedFcn', @onClear);
-btnClear.Layout.Row = 6;
+btnClear.Layout.Row = 7;
 btnClear.Layout.Column = 1;
 
 btnExport = uibutton(gl, 'Text', 'Export (JSON + CSV)', ...
     'Tooltip', 'Write the last trace for the ARXML requirement check', ...
     'ButtonPushedFcn', @onExport);
-btnExport.Layout.Row = 6;
+btnExport.Layout.Row = 7;
 btnExport.Layout.Column = [2 4];
 
 % Value must be a char vector or a 1-D cell array of char vectors; the
 % documented default is {''} - an empty {} is rejected on some releases.
 txtLog = uitextarea(gl, 'Editable', 'off', 'Value', {''});
-txtLog.Layout.Row = 7;
+txtLog.Layout.Row = 8;
 txtLog.Layout.Column = [1 4];
 
 % Kept as a cell array: concatenating mixed component classes into one
 % array is not guaranteed to work across releases.
 allControls = {btnRefresh, btnScope, btnTrace, btnTraceAll, btnClear, ...
-               btnExport, ddModel, edtScope, lstOut, chkCollapse};
+               btnExport, ddModel, edtScope, lstOut, chkCollapse, chkFade};
 
 % CloseRequestFcn is attached last so a half-built window can still be
 % closed with the default handler if construction above fails.
@@ -144,6 +153,10 @@ guarded(@() refreshModels(true));
 
     function onTraceAll(~, ~)
         guarded(@() doTraceAll());
+    end
+
+    function onFadeChanged(~, ~)
+        guarded(@() doFade());
     end
 
     function onClear(~, ~)
@@ -235,8 +248,9 @@ guarded(@() refreshModels(true));
         for i = 1:numel(outports)
             labels{i} = sprintf('%2d  %s', ...
                 str2double(get_param(outports{i}, 'Port')), ...
-                oneLine(get_param(outports{i}, 'Name')));
+                oneLine(TraceEngine.portLabel(outports{i})));
         end
+        labels = disambiguate(labels, outports);
         lstOut.Items = labels;
         lstOut.ItemsData = outports;
         lstOut.Value = outports{1};
@@ -270,6 +284,7 @@ guarded(@() refreshModels(true));
         setBusy(true);
         restorer = onCleanup(@() setBusy(false)); %#ok<NASGU>
         engine.CollapseAtOutport = chkCollapse.Value;
+        engine.FadeOthers = chkFade.Value;
         res = engine.traceOutport(block);
         lastResults = res;
         engine.hilite();
@@ -286,6 +301,23 @@ guarded(@() refreshModels(true));
         logMsg(sprintf('--- traced %d outport(s) ---', numel(results)));
         for i = 1:numel(results)
             logLines(engine.summary(results(i)));
+        end
+    end
+
+    function doFade()
+        engine.FadeOthers = chkFade.Value;
+        % Repaint a live single-outport highlight so the toggle is visible
+        % straight away. Trace All never highlights, so there is nothing to
+        % repaint after one.
+        if isscalar(lastResults)
+            setBusy(true);
+            restorer = onCleanup(@() setBusy(false)); %#ok<NASGU>
+            engine.hilite();
+        end
+        if chkFade.Value
+            logMsg('Fading unrelated blocks.');
+        else
+            logMsg('Fade off.');
         end
     end
 
@@ -314,6 +346,20 @@ guarded(@() refreshModels(true));
 %% ------------------------------------------------------------------ %%
 %  Helpers
 %% ------------------------------------------------------------------ %%
+
+    function labels = disambiguate(labels, blocks)
+        % Several Out Bus Element blocks may select the same element of the
+        % same port, which collapses their labels into one. Fall back to
+        % the block name for those so the list stays one row per block.
+        [~, ~, group] = unique(labels, 'stable');
+        counts = accumarray(group(:), 1);
+        for i = 1:numel(labels)
+            if counts(group(i)) > 1
+                labels{i} = sprintf('%s  [%s]', labels{i}, ...
+                    oneLine(get_param(blocks{i}, 'Name')));
+            end
+        end
+    end
 
     function block = selectedOutport()
         block = lstOut.Value;

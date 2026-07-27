@@ -90,41 +90,61 @@ classdef ModelGraph < handle
 
         %% ---------------- hierarchy crossing ------------------------- %%
 
-        function ih = descendOutport(obj, sp)
-            %DESCENDOUTPORT Input port of the inner Outport block behind a
-            %   SubSystem output port SP. -1 when the subsystem cannot be
+        function ihs = descendOutport(obj, sp)
+            %DESCENDOUTPORT Input ports of the inner Outport blocks behind
+            %   a SubSystem output port SP. -1 when the subsystem cannot be
             %   walked into (Stateflow chart, MATLAB Function, masked
             %   S-function, ...) - the caller must then treat it as opaque.
-            ih = -1;
+            %
+            %   A bus port built from Out Bus Element blocks has one block
+            %   per element, all sharing the same port number, so this
+            %   returns a vector: every element contributes to the value on
+            %   that port and dropping any of them would lose a dependency.
+            ihs = -1;
             blk = get_param(sp, 'Parent');
             n = obj.portIndex(sp, 'Outport');
             if n < 1
                 return
             end
-            inner = obj.innerBlock(blk, 'Outport', n);
-            if isempty(inner)
-                return
+            inner = obj.innerBlocks(blk, 'Outport', n);
+            ports = [];
+            for i = 1:numel(inner)
+                ph = get_param(inner{i}, 'PortHandles');
+                if ~isempty(ph.Inport)
+                    ports(end + 1, 1) = ph.Inport(1); %#ok<AGROW>
+                end
             end
-            ph = get_param(inner, 'PortHandles');
-            if ~isempty(ph.Inport)
-                ih = ph.Inport(1);
+            if ~isempty(ports)
+                ihs = ports;
             end
         end
 
         function op = descendInport(obj, dp)
             %DESCENDINPORT Output port of the inner Inport block behind a
             %   SubSystem input port DP (-1 when not walkable).
+            %
+            %   Only a port that passes its signal through unchanged is
+            %   walked. An In Bus Element block selecting one element out
+            %   of a bus is a transformation, not a virtual hop - the
+            %   element is not the same value as the bus. The caller uses
+            %   this walk to prove two points carry an identical signal, so
+            %   descending there would make a collapse unsound.
             op = -1;
             blk = get_param(dp, 'Parent');
             n = obj.portIndex(dp, 'Inport');
             if n < 1
                 return
             end
-            inner = obj.innerBlock(blk, 'Inport', n);
-            if isempty(inner)
+            inner = obj.innerBlocks(blk, 'Inport', n);
+            if numel(inner) ~= 1
+                % No inner port at all (opaque), or several bus element
+                % blocks splitting the port into individual elements.
                 return
             end
-            ph = get_param(inner, 'PortHandles');
+            if ~isempty(ModelGraph.busElement(inner{1}))
+                return
+            end
+            ph = get_param(inner{1}, 'PortHandles');
             if ~isempty(ph.Outport)
                 op = ph.Outport(1);
             end
@@ -196,18 +216,16 @@ classdef ModelGraph < handle
             end
         end
 
-        function b = innerBlock(~, subsysPath, blockType, portNum)
-            %INNERBLOCK Immediate child Inport/Outport of SUBSYSPATH with the
-            %   given port number. Empty when the subsystem has no such
-            %   child, which is how Stateflow charts, MATLAB Function blocks
-            %   and S-function wrappers are detected as opaque.
-            b = '';
-            hits = find_system(subsysPath, 'SearchDepth', 1, ...
+        function b = innerBlocks(~, subsysPath, blockType, portNum)
+            %INNERBLOCKS Immediate child Inport/Outport blocks of
+            %   SUBSYSPATH carrying the given port number. Empty when the
+            %   subsystem has no such child, which is how Stateflow charts,
+            %   MATLAB Function blocks and S-function wrappers are detected
+            %   as opaque. A bus port made of In/Out Bus Element blocks
+            %   yields one entry per element of that port.
+            b = find_system(subsysPath, 'SearchDepth', 1, ...
                 'LookUnderMasks', 'all', 'FollowLinks', 'on', ...
                 'BlockType', blockType, 'Port', num2str(portNum));
-            if ~isempty(hits)
-                b = hits{1};
-            end
         end
     end
 
@@ -221,6 +239,33 @@ classdef ModelGraph < handle
                 'BlockType', blockType);
             blocks = blocks(~strcmp(blocks, scope));
             blocks = ModelGraph.sortByPortNumber(blocks);
+        end
+
+        function name = busPortName(blk)
+            %BUSPORTNAME PortName of an In/Out Bus Element block.
+            %   '' for an ordinary Inport/Outport, which has no such
+            %   parameter - that is how a bus element port is recognised.
+            %   For AUTOSAR models this is the name of the port itself,
+            %   the one that maps onto an ARXML port.
+            name = '';
+            try
+                name = char(get_param(blk, 'PortName'));
+            catch
+                % Ordinary port block: parameter does not exist.
+            end
+        end
+
+        function elem = busElement(blk)
+            %BUSELEMENT Element path selected by an In/Out Bus Element block.
+            %   Dotted for a nested bus ('sensor.temp'). '' both for an
+            %   ordinary Inport/Outport and for a bus element port that
+            %   passes the whole bus through untouched.
+            elem = '';
+            try
+                elem = char(get_param(blk, 'Element'));
+            catch
+                % Ordinary port block: parameter does not exist.
+            end
         end
 
         function models = loadedModels()

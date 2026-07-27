@@ -26,6 +26,7 @@ classdef TraceEngine < handle
     properties
         CollapseAtOutport logical = true   % stop at sibling system outports
         Scope char = ''                    % system owning the interface ports
+        FadeOthers logical = true          % grey out blocks outside the slice
     end
 
     properties (SetAccess = private)
@@ -191,8 +192,10 @@ classdef TraceEngine < handle
         function hilite(obj)
             %HILITE Colour the last trace in the model.
             %   Local logic (the outport's own incremental blocks) in
-            %   orange, collapsed sibling outports in light blue. Click a
-            %   light blue outport and trace it to expand that branch.
+            %   orange, collapsed sibling outports in cyan. Click a cyan
+            %   outport and trace it to expand that branch. With
+            %   FadeOthers on, everything else is greyed out so the slice
+            %   reads at a glance.
             obj.assertResult();
             obj.clearHilite();
             TraceEngine.registerSchemes();
@@ -200,9 +203,17 @@ classdef TraceEngine < handle
             local = {obj.Result.localBlocks.path}';
             refs  = TraceEngine.pathsOf(obj.Result.derivedFrom);
 
+            % Fade runs first. HiliteAncestors also colours the subsystems
+            % containing a block, so painting the slice afterwards lifts
+            % the fade back off the path down to it.
+            faded = {};
+            if obj.FadeOthers
+                faded = obj.fadeOutside([local(:); refs(:)]);
+            end
+
             TraceEngine.applyHilite(local, 'user1');
             TraceEngine.applyHilite(refs,  'user2');
-            obj.Hilited = [local(:); refs(:)];
+            obj.Hilited = [faded(:); local(:); refs(:)];
 
             % Bring the traced outport's system to the front so the result
             % is visible without hunting for the right window.
@@ -265,11 +276,12 @@ classdef TraceEngine < handle
                 obj.assertResult();
                 res = obj.Result;
             end
-            lines = {sprintf('%s  (port %d)', res.outport.name, res.outport.port)};
+            lines = {sprintf('%s  (port %d)', ...
+                TraceEngine.portLabel(res.outport.path), res.outport.port)};
             lines{end+1} = sprintf('  inputs      : %s', ...
-                TraceEngine.nameList(res.inports));
+                TraceEngine.labelList(res.inports));
             lines{end+1} = sprintf('  derived from: %s', ...
-                TraceEngine.nameList(res.derivedFrom));
+                TraceEngine.labelList(res.derivedFrom));
             lines{end+1} = sprintf('  local blocks: %d', numel(res.localBlocks));
             if ~isempty(res.opaqueBlocks)
                 lines{end+1} = sprintf('  opaque      : %d (contents not walkable)', ...
@@ -331,6 +343,19 @@ classdef TraceEngine < handle
                     'Block belongs to %s, engine is attached to %s.', ...
                     bdroot(root), obj.Model);
             end
+        end
+
+        function faded = fadeOutside(obj, sliceBlocks)
+            %FADEOUTSIDE Grey out every block under the scope that is not
+            %   part of the slice. Only blocks the user can actually see
+            %   are touched: library links and masked internals are
+            %   read-only and would just throw.
+            scope = obj.Result.scope;
+            everything = find_system(scope, ...
+                'LookUnderMasks', 'none', 'FollowLinks', 'off', ...
+                'Type', 'block');
+            others = setdiff(everything, [sliceBlocks(:); {scope}]);
+            faded = TraceEngine.applyFade(others);
         end
 
         function bset = boundarySet(~, root, scope)
@@ -433,18 +458,22 @@ classdef TraceEngine < handle
                     if strcmp(blockType, 'SubSystem')
                         down = obj.Graph.descendOutport(sp);
                     end
-                    if down == -1
+                    if isequal(down, -1)
                         % Stateflow, MATLAB Function, S-function wrapper or
                         % referenced model: assume every input feeds it.
                         opaqueBlocks(blk) = true;
                         next = obj.Graph.upstreamPorts(blk);
                         return
                     end
-                    next = down;
-                    % DOWN is the inner Outport's input port; that Outport
-                    % is never expanded itself, so record it here or it
-                    % would be missing from the highlighted slice.
-                    localBlocks(get_param(down, 'Parent')) = true;
+                    next = down(:);
+                    % DOWN holds the inner Outport blocks' input ports -
+                    % several of them when the port is a bus made of Out
+                    % Bus Element blocks. Those Outports are never expanded
+                    % themselves, so record them here or they would be
+                    % missing from the highlighted slice.
+                    for i = 1:numel(down)
+                        localBlocks(get_param(down(i), 'Parent')) = true;
+                    end
                     % Descending bypasses the block's own ports, so the
                     % condition that gates it has to be added explicitly.
                     ph = get_param(blk, 'PortHandles');
@@ -490,7 +519,48 @@ classdef TraceEngine < handle
         end
     end
 
+    methods (Static)
+        function txt = portLabel(blockPath)
+            %PORTLABEL Readable name of an interface port block.
+            %   In/Out Bus Element blocks report BlockType Inport/Outport
+            %   like any other port, but their block name is auto-generated
+            %   (InBusElement1, InBusElement2, ...) and says nothing about
+            %   the signal. What identifies them is PortName - the AUTOSAR
+            %   port - plus Element, the data element inside the bus. Only
+            %   bus element blocks carry PortName, so a missing or empty
+            %   one means an ordinary port and the block name is used.
+            portName = ModelGraph.busPortName(blockPath);
+            if isempty(portName)
+                txt = char(get_param(blockPath, 'Name'));
+                return
+            end
+            element = ModelGraph.busElement(blockPath);
+            if isempty(element)
+                % Whole-bus port: the block passes the bus through.
+                txt = portName;
+            else
+                txt = [portName '.' element];
+            end
+        end
+    end
+
     methods (Static, Access = private)
+        function txt = labelList(portStructArray)
+            % Display counterpart of nameList: resolves bus element ports
+            % to PortName.Element. Kept separate because nameList feeds the
+            % exported CSV, whose columns are a contract with tool 2.
+            if isempty(portStructArray)
+                txt = '(none)';
+                return
+            end
+            paths = {portStructArray.path};
+            labels = cell(size(paths));
+            for i = 1:numel(paths)
+                labels{i} = TraceEngine.portLabel(paths{i});
+            end
+            txt = strjoin(labels, ', ');
+        end
+
         function ports = inputPortsOf(blocks, localBlocks)
             ports = [];
             for i = 1:numel(blocks)
@@ -579,14 +649,50 @@ classdef TraceEngine < handle
         end
 
         function registerSchemes()
-            % user1/user2 are Simulink's user-definable hilite schemes;
-            % they have to be described before hiliting with them.
-            local = struct('HiliteType', 'user1', ...
-                'ForegroundColor', 'black', 'BackgroundColor', 'orange');
-            ref = struct('HiliteType', 'user2', ...
-                'ForegroundColor', 'black', 'BackgroundColor', 'lightBlue');
-            set_param(0, 'HiliteAncestorsData', local);
-            set_param(0, 'HiliteAncestorsData', ref);
+            % user1/user2 are Simulink's user-definable hilite schemes and
+            % have to be described before hiliting with them.
+            %
+            % Both go in ONE call: HiliteAncestorsData is a structure array
+            % holding the whole set, so assigning it twice with a scalar
+            % struct drops the scheme registered first. An unregistered
+            % user scheme falls back to its documented default - black
+            % outline, white fill - which reads as no highlight at all.
+            schemes = [ ...
+                struct('HiliteType', 'user1', ...
+                       'ForegroundColor', 'black', ...
+                       'BackgroundColor', 'orange'), ...
+                struct('HiliteType', 'user2', ...
+                       'ForegroundColor', 'black', ...
+                       'BackgroundColor', 'cyan')];
+            set_param(0, 'HiliteAncestorsData', schemes);
+        end
+
+        function faded = applyFade(blocks)
+            %APPLYFADE Grey out BLOCKS with the built-in 'fade' style.
+            %   Returns the blocks that took the style, so clearHilite
+            %   knows what to restore. hilite_system is deliberately not
+            %   used as a fallback here - it opens a window per block, and
+            %   fading covers most of the model.
+            faded = {};
+            if isempty(blocks)
+                return
+            end
+            ok = false(numel(blocks), 1);
+            for i = 1:numel(blocks)
+                try
+                    set_param(blocks{i}, 'HiliteAncestors', 'fade');
+                    ok(i) = true;
+                catch
+                    % A release that does not know 'fade' rejects the very
+                    % first block; give up rather than repeat the failure
+                    % for every remaining one. Later failures are just
+                    % read-only library blocks - skip those individually.
+                    if i == 1
+                        return
+                    end
+                end
+            end
+            faded = blocks(ok);
         end
 
         function applyHilite(blocks, scheme)
