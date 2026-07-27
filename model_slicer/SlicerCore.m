@@ -25,7 +25,19 @@ classdef SlicerCore < handle
         Slicer     = []        % slslicer object (empty when no active trace)
     end
 
+    properties
+        % Slice highlight color. slslicer only accepts the single-letter
+        % codes 'R' (red), 'G' (green), 'B' (blue); red stands out most
+        % against the faded, unrelated blocks. Applied on the next trace().
+        HighlightColor char = 'R'
+    end
+
     methods
+        function set.HighlightColor(obj, val)
+            obj.HighlightColor = validatestring(upper(char(val)), ...
+                {'R', 'G', 'B'});
+        end
+
         function trace(obj, block, direction)
             %TRACE Highlight the dependency slice of BLOCK in DIRECTION.
             %   trace(obj, block, direction)
@@ -55,6 +67,12 @@ classdef SlicerCore < handle
             obj.Slicer = slslicer(model, opts);
             obj.Slicer.activate;
             obj.Slicer.addStartingPoint(block);
+            try
+                obj.Slicer.Color = obj.HighlightColor;
+            catch
+                % Older releases may not expose Color; keep the default
+                % scheme rather than failing the whole trace.
+            end
             try
                 obj.Slicer.highlight;
             catch

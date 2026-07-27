@@ -26,6 +26,9 @@ slicer_gui
    text với selection hiện tại.
 3. **Clear** — xóa highlight, trả model về trạng thái bình thường.
 4. **Export Ports (JSON + CSV)** — xuất thông tin port/block của slice hiện tại.
+5. **Highlight color** — đổi màu slice (Red / Green / Blue). Slice mode tự
+   làm mờ các block ngoài slice sẵn; dropdown này chỉ đổi màu của block
+   trong slice cho nổi hơn. Đổi khi đang có trace thì re-color ngay.
 
 ## Cách dùng (headless — không GUI)
 
@@ -33,6 +36,7 @@ Dùng cho workflow tự động (bước 4 trong CLAUDE.md):
 
 ```matlab
 core = SlicerCore();
+core.HighlightColor = 'R';                            % 'R' | 'G' | 'B' (default 'R')
 core.trace('mymodel/Controller/Sum1', 'upstream');   % hoặc 'downstream' | 'bidirectional'
 [info, jsonFile, csvFile] = core.exportPorts('slice_export');
 core.clearTrace();

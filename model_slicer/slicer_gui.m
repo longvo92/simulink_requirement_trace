@@ -20,8 +20,8 @@ core = SlicerCore();
 fig = uifigure('Name', 'Model Slicer', ...
     'Position', [100 100 540 430]);
 
-gl = uigridlayout(fig, [5 3]);
-gl.RowHeight = {22, 30, 30, 30, '1x'};
+gl = uigridlayout(fig, [6 3]);
+gl.RowHeight = {22, 30, 30, 30, 30, '1x'};
 gl.ColumnWidth = {'1x', '1x', '1x'};
 gl.Padding = [10 10 10 10];
 gl.RowSpacing = 8;
@@ -71,13 +71,29 @@ btnExport = uibutton(gl, 'Text', 'Export Ports (JSON + CSV)', ...
 btnExport.Layout.Row = 4;
 btnExport.Layout.Column = [2 3];
 
+lblColor = uilabel(gl, 'Text', 'Highlight color:', ...
+    'HorizontalAlignment', 'right');
+lblColor.Layout.Row = 5;
+lblColor.Layout.Column = 1;
+
+% Maps the human-readable label to the single-letter code slslicer wants.
+colorCodes = struct('Red', 'R', 'Green', 'G', 'Blue', 'B');
+ddColor = uidropdown(gl, ...
+    'Items', {'Red', 'Green', 'Blue'}, ...
+    'Value', 'Red', ...
+    'Tooltip', 'Slice highlight color; applied to the next trace', ...
+    'ValueChangedFcn', @onColor);
+ddColor.Layout.Row = 5;
+ddColor.Layout.Column = [2 3];
+core.HighlightColor = colorCodes.(ddColor.Value);
+
 % Value must be a char vector or a 1-D cell array of char vectors; the
 % documented default is {''} - an empty {} is rejected on some releases.
 txtLog = uitextarea(gl, 'Editable', 'off', 'Value', {''});
-txtLog.Layout.Row = 5;
+txtLog.Layout.Row = 6;
 txtLog.Layout.Column = [1 3];
 
-allButtons = [btnPick btnUp btnDown btnBoth btnClear btnExport];
+controls = [btnPick btnUp btnDown btnBoth btnClear btnExport ddColor];
 
 % CloseRequestFcn is attached last so a half-built window can still be
 % closed with the default handler if construction above fails.
@@ -106,6 +122,10 @@ end
 
     function onExport(~, ~)
         guarded(@() doExport());
+    end
+
+    function onColor(~, ~)
+        guarded(@() doColor());
     end
 
     function onClose(~, ~)
@@ -143,6 +163,21 @@ end
         restorer = onCleanup(@() setBusy(false)); %#ok<NASGU>
         core.clearTrace();
         logMsg('Highlight cleared.');
+    end
+
+    function doColor()
+        core.HighlightColor = colorCodes.(ddColor.Value);
+        % Re-trace so a live slice recolors immediately instead of only on
+        % the next trace.
+        if ~isempty(core.StartBlock) && ~isempty(core.Direction)
+            setBusy(true);
+            restorer = onCleanup(@() setBusy(false)); %#ok<NASGU>
+            core.trace(core.StartBlock, core.Direction);
+            logMsg(['Highlight color: ' ddColor.Value]);
+        else
+            logMsg(['Highlight color set to ' ddColor.Value ...
+                ' (applies on next trace).']);
+        end
     end
 
     function doExport()
@@ -267,7 +302,7 @@ end
         else
             state = 'on';
         end
-        set(allButtons, 'Enable', state);
+        set(controls, 'Enable', state);
         drawnow
     end
 
