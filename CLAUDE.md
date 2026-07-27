@@ -4,11 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-- `model_slicer/` — component 1 (implemented): GUI-driven Model Slicer tracing tool.
-  - `SlicerCore.m` — headless logic (handle class wrapping `slslicer` from Simulink Check);
-    the combined workflow must call this directly, never the GUI.
-  - `slicer_gui.m` — thin uifigure GUI on top (Trace Up/Down/Both, Clear, Export Ports).
-  - `README.md` — usage, requirements, and the JSON export contract for tool 2.
+- `logic_trace/` — component 1+2 (implemented): outport-to-input tracing with the
+  collapse rule. This is the engine the combined workflow uses.
+  - `ModelGraph.m` — static connectivity (`get_param` only; no compile, no
+    Simulink Check). Resolves subsystem hierarchy, Goto/From, Data Store pairs.
+  - `TraceEngine.m` — backward BFS from a system-level Outport. With
+    `CollapseAtOutport` (default on) the walk stops at any sibling Outport
+    already carrying the signal and records `derivedFrom` instead of re-tracing
+    that logic. Also does the highlight and the JSON/CSV export.
+  - `trace_gui.m` — thin uifigure GUI (model + scope pick, outport list, Trace /
+    Trace All / Clear / Export).
+  - `make_demo_model.m` — builds a throwaway model covering branch, Goto/From and
+    subsystem cases, with the expected trace result in its help text. Use it to
+    verify changes; there is no other test.
+  - `README.md` — usage, the collapse rule, the JSON contract, known limits.
+- `model_slicer/` — superseded by `logic_trace/`, kept for ad-hoc up/down tracing
+  around an arbitrary block. Wraps `slslicer` and therefore needs Simulink Check;
+  it has no collapse rule, so do not use it for requirement tracing.
 - `arxml_reader_py/` — component 3 (implemented): Python parser + browser for AUTOSAR
   Classic 4.x ARXML. Core (`arxml_reader.py`) is stdlib-only (auto-uses lxml if installed),
   with a CLI mode for CI (`python arxml_reader.py <src> --export dir`). GUI
@@ -22,12 +34,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Running
 
 ```matlab
-addpath('model_slicer'); slicer_gui        % GUI
-% headless: core = SlicerCore(); core.trace(block, 'upstream'); core.exportPorts(dir);
+addpath('logic_trace'); trace_gui          % GUI
+% headless: eng = TraceEngine('mymodel'); eng.Scope = 'mymodel/SWC';
+%           res = eng.traceOutport('mymodel/SWC/TorqueCmd');
+%           eng.exportTrace('trace_export', eng.traceAllOutports());
+
+addpath('model_slicer'); slicer_gui        % legacy, needs Simulink Check
 ```
 
-Requires MATLAB R2021a+, Simulink, Simulink Check (`slslicer`). No tests yet; code cannot be
-run outside MATLAB, so verify changes by running in a MATLAB session with a model open.
+`logic_trace` requires MATLAB R2021a+ and Simulink only; `model_slicer` additionally needs
+Simulink Check (`slslicer`). No test suite; code cannot be run outside MATLAB, so verify
+`logic_trace` changes with `make_demo_model` and check the four outports against the table
+in its help text.
 
 ```bash
 cd arxml_reader_py && python arxml_gui.py                       # GUI
