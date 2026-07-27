@@ -30,6 +30,10 @@ slicer_gui
    làm mờ các block ngoài slice sẵn; dropdown này chỉ đổi màu của block
    trong slice cho nổi hơn. Đổi khi đang có trace thì re-color ngay.
 
+> Model AUTOSAR dùng In/Out Bus Element: tên block auto (`InBusElement1`…)
+> khó đọc, nên log của GUI hiện `PortName.Element` (ví dụ `InBus.sensor.temp`)
+> kèm path thật trong ngoặc. Export JSON/CSV vẫn giữ nguyên format cũ.
+
 ## Cách dùng (headless — không GUI)
 
 Dùng cho workflow tự động (bước 4 trong CLAUDE.md):

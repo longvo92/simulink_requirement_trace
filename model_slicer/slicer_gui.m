@@ -154,8 +154,9 @@ end
         end
         setBusy(true);
         restorer = onCleanup(@() setBusy(false)); %#ok<NASGU>
+        shown = displayName(block);
         core.trace(block, direction);
-        logMsg(sprintf('Traced %s from: %s', direction, oneLine(block)));
+        logMsg(sprintf('Traced %s from: %s', direction, shown));
     end
 
     function doClear()
@@ -223,11 +224,12 @@ end
             return
         end
 
-        if ~strcmp(edtBlock.Value, block)
+        changed = ~strcmp(edtBlock.Value, block);
+        if changed
             edtBlock.Value = block;
-            logMsg(['Selected: ' oneLine(block)]);
-        elseif verbose
-            logMsg(['Selected: ' oneLine(block)]);
+        end
+        if changed || verbose
+            logMsg(['Selected: ' displayName(block)]);
         end
         edtBlock.Tooltip = block;
     end
@@ -340,5 +342,44 @@ end
         % components and make the log unreadable.
         s = char(s);
         s = strrep(strrep(s, sprintf('\n'), ' '), sprintf('\r'), ' ');
+    end
+
+    function s = displayName(block)
+        % Log-friendly identifier for a block. For In/Out Bus Element
+        % blocks the auto-generated block name (InBusElement1, ...) is
+        % useless, so show the AUTOSAR-facing PortName.Element and keep
+        % the real path in parentheses since trace/export work on it.
+        fname = busElementName(block);
+        if isempty(fname)
+            s = oneLine(block);
+        else
+            s = [oneLine(fname) '  (' oneLine(block) ')'];
+        end
+    end
+
+    function name = busElementName(block)
+        % '' unless BLOCK is an In/Out Bus Element port, in which case the
+        % result is "PortName.Element" (or just PortName for a whole-bus
+        % port). Only In/Out Bus Element blocks expose PortName, so a
+        % failed/empty read means an ordinary block.
+        name = '';
+        try
+            portName = get_param(block, 'PortName');
+        catch
+            return
+        end
+        if isempty(portName)
+            return
+        end
+        element = '';
+        try
+            element = get_param(block, 'Element');
+        catch
+        end
+        if isempty(element)
+            name = char(portName);
+        else
+            name = [char(portName) '.' char(element)];
+        end
     end
 end
